@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Music App</title>
+<style>
+* { box-sizing: border-box; font-family: sans-serif; }
+body { background: #121212; color: #fff; margin: 0; padding: 15px; display: flex; flex-direction: column; align-items: center; }
+.box { width: 100%; max-width: 600px; }
+h1 { text-align: center; color: #1db954; margin: 0 0 15px; font-size: 22px; }
+.row { display: flex; gap: 8px; margin-bottom: 10px; }
+input[type="text"] { flex: 1; padding: 12px; border-radius: 20px; border: none; background: #282828; color: #fff; font-size: 16px; outline: none; }
+button { padding: 12px 18px; border-radius: 20px; border: none; background: #1db954; color: #000; font-weight: bold; cursor: pointer; }
+.list { list-style: none; padding: 0; margin: 0 0 170px; }
+.item { display: flex; align-items: center; background: #181818; padding: 10px; border-radius: 10px; margin-bottom: 8px; cursor: pointer; border: 1px solid transparent; }
+.item.active { border-color: #1db954; background: #222; }
+.item img { width: 48px; height: 48px; border-radius: 6px; margin-right: 12px; object-fit: cover; }
+.info { flex: 1; overflow: hidden; }
+.title { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.item.active .title { color: #1db954; }
+.artist { color: #aaa; font-size: 12px; margin-top: 2px; }
+.bar { position: fixed; bottom: 0; left: 0; width: 100%; background: #181818; border-top: 1px solid #282828; padding: 10px 15px; display: flex; flex-direction: column; align-items: center; }
+.now { font-size: 13px; margin-bottom: 6px; color: #1db954; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; max-width: 600px; text-align: center; }
+audio { width: 100%; max-width: 600px; height: 36px; margin-bottom: 8px; }
+.ctrls { display: flex; align-items: center; justify-content: space-between; width: 100%; max-width: 600px; }
+.nav button { padding: 6px 12px; font-size: 12px; background: #282828; color: #fff; margin-right: 5px; }
+.vol { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #aaa; }
+input[type="range"] { width: 100px; accent-color: #1db954; }
+</style>
+</head>
+<body>
+<div class="box">
+    <h1>Music App</h1>
+    <div class="row">
+        <input type="text" id="q" placeholder="Например: Мэдкид Династия...">
+        <button id="btnSearch">Найти</button>
+    </div>
+    <div class="row">
+        <input type="file" id="files" accept="audio/*" multiple hidden>
+        <button id="btnLocal" style="background:#333;color:#fff;width:100%">+ Добавить музыку с устройства</button>
+    </div>
+    <ul class="list" id="list"></ul>
+</div>
+<div class="bar">
+    <div class="now" id="now">Выбери трек</div>
+    <audio id="audio" controls></audio>
+    <div class="ctrls">
+        <div class="nav">
+            <button id="btnPrev">⏮</button>
+            <button id="btnNext">⏭</button>
+        </div>
+        <div class="vol">
+            <span>🔊</span>
+            <input type="range" id="vol" min="0" max="100" value="100">
+            <span id="volTxt">100%</span>
+        </div>
+    </div>
+</div>
+<script>
+const audio = document.getElementById('audio');
+const list = document.getElementById('list');
+const now = document.getElementById('now');
+const q = document.getElementById('q');
+let tracks = [], idx = -1;
+
+document.getElementById('vol').oninput = function() {
+    audio.volume = this.value / 100;
+    document.getElementById('volTxt').textContent = this.value + '%';
+};
+
+document.getElementById('btnLocal').onclick = () => document.getElementById('files').click();
+
+document.getElementById('files').onchange = function(e) {
+    for (let f of e.target.files) {
+        tracks.push({ title: f.name.replace(/\.[^/.]+$/, ""), artist: "С устройства", cover: "", url: URL.createObjectURL(f), local: true });
+    }
+    render();
+};
+
+async function search() {
+    const val = q.value.trim();
+    if (!val) return;
+    list.innerHTML = '<p style="text-align:center;color:#aaa">Ищем треки (подожди 3-5 сек)...</p>';
+    tracks = [];
+    try {
+        const res = await fetch('/search?q=' + encodeURIComponent(val));
+        const data = await res.json();
+        if (!data || !data.length) {
+            list.innerHTML = '<p style="text-align:center;color:#f55">Ничего не найдено</p>';
+            return;
+        }
+        tracks = data;
+        render();
+    } catch (e) {
+        list.innerHTML = '<p style="text-align:center;color:#f55">Сервер просыпается, нажми Найти через 10 сек</p>';
+    }
+}
+
+function render() {
+    list.innerHTML = '';
+    tracks.forEach((t, i) => {
+        const li = document.createElement('li');
+        li.className = 'item' + (i === idx ? ' active' : '');
+        const img = t.cover ? '<img src="' + t.cover + '">' : '<div style="width:48px;height:48px;background:#333;border-radius:6px;margin-right:12px;display:flex;align-items:center;justify-content:center">🎵</div>';
+        li.innerHTML = img + '<div class="info"><div class="title">' + t.title + '</div><div class="artist">' + t.artist + '</div></div>';
+        li.onclick = () => play(i);
+        list.appendChild(li);
+    });
+}
+
+function play(i) {
+    if (i < 0 || i >= tracks.length) return;
+    idx = i;
+    const t = tracks[i];
+    now.textContent = 'Загрузка: ' + t.title + '...';
+    audio.src = t.local ? t.url : '/stream?url=' + encodeURIComponent(t.page_url);
+    audio.play().then(() => {
+        now.textContent = t.artist + ' — ' + t.title;
+    }).catch(() => {
+        now.textContent = 'Ошибка загрузки трека, попробуй следующий';
+    });
+    render();
+    if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title: t.title,
+            artist: t.artist,
+            artwork: t.cover ? [{ src: t.cover, sizes: '512x512', type: 'image/jpeg' }] : []
+        });
+        navigator.mediaSession.setActionHandler('play', () => audio.play());
+        navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+        navigator.mediaSession.setActionHandler('previoustrack', () => play(idx - 1));
+        navigator.mediaSession.setActionHandler('nexttrack', () => play(idx + 1));
+    }
+}
+
+document.getElementById('btnSearch').onclick = search;
+document.getElementById('btnPrev').onclick = () => play(idx - 1);
+document.getElementById('btnNext').onclick = () => play(idx + 1);
+audio.onended = () => play(idx + 1);
+q.onkeypress = e => { if (e.key === 'Enter') search(); };
+</script>
+</body>
+</html>
