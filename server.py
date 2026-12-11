@@ -17,8 +17,6 @@ def search():
         return jsonify([])
 
     ydl_opts = {
-        'format': 'bestaudio/best',
-        'noplaylist': True,
         'quiet': True,
         'extract_flat': True,
     }
@@ -26,8 +24,7 @@ def search():
     results = []
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         try:
-            # Ищем сначала в SoundCloud (работает быстрее и реже блокируется)
-            info = ydl.extract_info(f"scsearch10:{query}", download=False)
+            info = ydl.extract_info(f"scsearch15:{query}", download=False)
             for entry in info.get('entries', []):
                 if entry and entry.get('url'):
                     results.append({
@@ -39,21 +36,6 @@ def search():
         except Exception:
             pass
 
-        # Если мало результатов, дополняем поиском из YouTube
-        if len(results) < 5:
-            try:
-                yt_info = ydl.extract_info(f"ytsearch8:{query}", download=False)
-                for entry in yt_info.get('entries', []):
-                    if entry and entry.get('url'):
-                        results.append({
-                            'title': entry.get('title', 'Без названия'),
-                            'artist': entry.get('uploader', 'YouTube'),
-                            'cover': entry.get('thumbnail', ''),
-                            'page_url': entry.get('url')
-                        })
-            except Exception:
-                pass
-
     return jsonify(results)
 
 @app.route('/stream')
@@ -63,7 +45,7 @@ def stream():
         return "No URL", 400
 
     ydl_opts = {
-        'format': 'bestaudio/best',
+        'format': 'http_mp3_128/bestaudio[protocol^=http][ext=mp3]/bestaudio[protocol^=http]/bestaudio',
         'quiet': True,
     }
     try:
@@ -71,13 +53,28 @@ def stream():
             info = ydl.extract_info(page_url, download=False)
             audio_url = info.get('url')
             if not audio_url:
-                return "No stream", 404
+                for f in info.get('formats', []):
+                    if f.get('url') and f.get('protocol') in ['http', 'https'] and f.get('ext') == 'mp3':
+                        audio_url = f['url']
+                        break
             
-            req = requests.get(audio_url, stream=True)
-            return Response(req.iter_content(chunk_size=1024*64), content_type=req.headers.get('content-type', 'audio/mpeg'))
+            if not audio_url:
+                return "No direct audio", 404
+
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            }
+            req = requests.get(audio_url, headers=headers, stream=True)
+            
+            return Response(
+                req.iter_content(chunk_size=1024 * 64),
+                content_type='audio/mpeg',
+                headers={'Accept-Ranges': 'bytes'}
+            )
     except Exception as e:
         return str(e), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
+    
                           
